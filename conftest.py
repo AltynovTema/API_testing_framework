@@ -41,14 +41,6 @@ def user_session():
     for user in user_pool:
         user.close_session()
 
-@pytest.fixture(scope="function")
-def unauthenticated_api(user_session):
-    """
-    Создаёт чистый ApiManager без авторизации для публичных эндпоинтов.
-    Сессия автоматически закроется в teardown фикстуры user_session.
-    """
-    return user_session()
-
 @pytest.fixture(scope="session")
 def super_admin(user_session):
     new_session = user_session()
@@ -63,6 +55,14 @@ def super_admin(user_session):
     # Авторизуем супер-админа по его кредам (email, password) и сохраняем токен внутри его сессии
     super_admin_obj.api.auth_api.authenticate(super_admin_obj.creds)
     return super_admin_obj
+
+@pytest.fixture(scope="function")
+def unauthenticated_api(user_session):
+    """
+    Создаёт чистый ApiManager без авторизации для публичных эндпоинтов.
+    Сессия автоматически закроется в teardown фикстуры user_session.
+    """
+    return user_session()
 
 @pytest.fixture(scope="function")
 def random_user_data() -> dict:
@@ -89,23 +89,71 @@ def random_user_data_with_service_fields(random_user_data):
     return updated_data
 
 @pytest.fixture(scope="function")
-def common_user(user_session, super_admin, random_user_data_with_service_fields):
-    new_session = user_session()
+def user_factory(user_session, super_admin):
+    """
+    Фабрика: создает и авторизует пользователя с любой ролью.
+    Генерирует уникальные данные при каждом вызове.
+    """
 
-    common_user_obj = User(
-        email = random_user_data_with_service_fields['email'],
-        password = random_user_data_with_service_fields['password'],
-        roles = [Roles.USER.value],
-        api = new_session
+    def _create(role: str = Roles.USER.value):
+        new_session = user_session()
+
+        # Генерируем уникальные данные
+        random_password = data_generator.generate_password()
+        user_data = {
+            "email": data_generator.generate_email(),
+            "fullName": data_generator.generate_full_name(),
+            "password": random_password,
+            "passwordRepeat": random_password,
+            "roles": [role],
+            "verified": True,
+            "banned": False
+        }
+
+        # Создаем объект User
+        user_obj = User(
+            email=user_data['email'],
+            password=user_data['password'],
+            roles=[role],
+            api=new_session
+        )
+
+        # Отправляем запрос через супер-админа
+        response = super_admin.api.user_api.create_user(user_data)
+        user_obj.id = response.json()['id']
+
+        # Авторизуем юзера
+        user_obj.api.auth_api.authenticate(user_obj.creds)
+        return user_obj
+
+    return _create
+
+@pytest.fixture(scope="function")
+def common_user(user_factory):
+    """Возвращает авторизованного юзера с ролью USER."""
+    return user_factory(role=Roles.USER.value)
+
+@pytest.fixture(scope="function")
+def admin_user(user_factory, super_admin):
+    """
+    Создает юзера, патчит его до ADMIN
+    и перелогинивается, чтобы получить актуальный токен.
+    """
+    # 1. Создаем обычного юзера (через нашу фабрику)
+    admin_obj = user_factory(role=Roles.USER.value)
+
+    # 2. Патчим его роль через супер-админа
+    super_admin.api.user_api.update_user(
+        admin_obj.id,
+        {"roles": [Roles.ADMIN.value]}
     )
 
-    # Создаем простого юзера через авторизованного супер-админа
-    response = super_admin.api.user_api.create_user(random_user_data_with_service_fields)
-    # Cохраняем id в объект нового юзера
-    common_user_obj.id = response.json()['id']
-    # Авторизуем простого юзера по его кредам (email, password) и сохраняем токен внутри его сессии
-    common_user_obj.api.auth_api.authenticate(common_user_obj.creds)
-    return common_user_obj
+    # 3. Перелогиниваемся, чтобы JWT-токен обновился и содержал роль ADMIN
+    admin_obj.api.auth_api.authenticate(admin_obj.creds)
+
+    return admin_obj
+
+# ====================        ФИКСТУРЫ ДЛЯ 'MOVIS'          ====================
 
 @pytest.fixture(scope="session")
 def create_genre(super_admin: User):

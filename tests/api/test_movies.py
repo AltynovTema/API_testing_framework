@@ -657,6 +657,16 @@ class TestsMoviesNegative:
             movies_id, expected_status=(401, 403)
         )
 
+    @pytest.mark.smoke
+    def test_create_movie_forbidden_for_common_user(self, common_user, movie_payload):
+        """
+        Проверка, что обычный юзер (USER) не может создать фильм.
+        Ожидаем 403 Forbidden.
+        """
+        # Act & Assert: пытаемся создать фильм от лица common_user
+        # send_request выбросит ValueError, если статус не 403
+        common_user.api.movies_api.create_movie(movie_payload, expected_status=403)
+
 
 class TestsGenrePositive:
     @pytest.mark.smoke

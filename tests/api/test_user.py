@@ -65,6 +65,18 @@ class TestsUserPositive:
         assert response_by_id['verified'] == random_user_data_with_service_fields['verified']
         assert response_by_id['banned'] == random_user_data_with_service_fields['banned']
 
+    @pytest.mark.smoke
+    def test_get_user_by_id_admin_role(self, admin_user, common_user):
+        """
+        Проверка, что ADMIN может получать информацию о пользователях.
+        """
+        # Act: ADMIN успешно получает инфу о common_user
+        response = admin_user.api.user_api.get_user(common_user.id, expected_status=200).json()
+
+        # Assert
+        assert response["id"] == common_user.id
+
+
 class TestsUserNegative:
     @pytest.mark.smoke
     @pytest.mark.regression

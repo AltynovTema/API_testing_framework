@@ -4,13 +4,13 @@ import pytest
 class TestsMoviesPositive:
     @pytest.mark.smoke
     @pytest.mark.regression
-    def test_create_movie(self, superadmin_api_manager, movie_payload):
+    def test_create_movie(self, super_admin, movie_payload):
         """
-        V-POST-POS-02 (Checklist)
+        V-POST-POS-02 
         Создание фильма со всеми полями (включая imageUrl)
         """
         # Act: создаём фильм с полным payload
-        response = superadmin_api_manager.movies_api.create_movie(movie_payload).json()
+        response = super_admin.api.movies_api.create_movie(movie_payload).json()
 
         # Assert: сервер сгенерировал id и createdAt
         assert "id" in response
@@ -29,9 +29,9 @@ class TestsMoviesPositive:
         assert response["rating"] == 0
 
     @pytest.mark.smoke
-    def test_create_movie_without_image_field(self, superadmin_api_manager, movie_payload):
+    def test_create_movie_without_image_field(self, super_admin, movie_payload):
         """
-        V-POST-POS-01 (Checklist)
+        V-POST-POS-01 
         Создание фильма с валидными обязательными полями (без imageUrl)
         """
         # Arrange: убираем необязательное поле imageUrl из валидного payload
@@ -39,7 +39,7 @@ class TestsMoviesPositive:
         movie_without_image.pop("imageUrl", None)
 
         # Act: создаём фильм
-        response = superadmin_api_manager.movies_api.create_movie(movie_without_image).json()
+        response = super_admin.api.movies_api.create_movie(movie_without_image).json()
 
         # Assert: сервер сгенерировал id и createdAt
         assert "id" in response
@@ -61,12 +61,12 @@ class TestsMoviesPositive:
     @pytest.mark.regression
     def test_get_movies_name_encoding_non_ascii(
             self,
-            api_manager,
+            super_admin,
             create_movie_with_name,
             create_genre,
     ):
         """
-        A-GET-POS-03 (Checklist)
+        A-GET-POS-03 
         Проверка кодировки поля movies[].name (не-ASCII):
         кириллица и эмодзи должны возвращаться побайтово в UTF-8.
         """
@@ -87,7 +87,7 @@ class TestsMoviesPositive:
             "pageSize": 20,
             "page": 1,
         }
-        response = api_manager.movies_api.get_movies(params=params)
+        response = super_admin.api.movies_api.get_movies(params=params)
 
         # Assert на заголовок Content-Type
         content_type = response.headers.get("Content-Type", "")
@@ -126,9 +126,15 @@ class TestsMoviesPositive:
                     )
 
     @pytest.mark.smoke
-    def test_get_movie_by_id_reviews_structure(self, api_manager, movie_payload, movie_factory, review_factory):
+    def test_get_movie_by_id_reviews_structure(
+            self,
+            super_admin,
+            movie_payload,
+            movie_factory,
+            review_factory
+    ):
         """
-        B-GET-POS-02 (Checklist)
+        B-GET-POS-02 
         Проверка структуры ответа относительно схемы FindOneMovieResponse:
         GET /movies/{id существующего фильма}
         """
@@ -138,7 +144,7 @@ class TestsMoviesPositive:
         review = review_factory(movies_id)
 
         # Act
-        response = api_manager.movies_api.get_movie_by_id(movies_id).json()
+        response = super_admin.api.movies_api.get_movie_by_id(movies_id).json()
 
         # Assert: обязательные поля верхнего уровня
         required_fields = (
@@ -180,10 +186,13 @@ class TestsMoviesPositive:
 
     @pytest.mark.smoke
     def test_get_movie_by_id_empty_reviews(
-            self, api_manager, movie_payload, movie_factory
+            self,
+            super_admin,
+            movie_payload,
+            movie_factory
     ):
         """
-        B-GET-POS-04 (Checklist)
+        B-GET-POS-04 
         Проверка пустого массива reviews:
         GET /movies/{id существующего фильма без отзывов}
         """
@@ -192,7 +201,7 @@ class TestsMoviesPositive:
         movies_id = movie["id"]
 
         # Act
-        response = api_manager.movies_api.get_movie_by_id(movies_id).json()
+        response = super_admin.api.movies_api.get_movie_by_id(movies_id).json()
 
         # Assert: обязательные поля верхнего уровня
         required_fields = (
@@ -224,7 +233,7 @@ class TestsMoviesPositive:
 
     @pytest.mark.smoke
     @pytest.mark.regression
-    def test_filters_get_movies_without_all_fields(self, api_manager, create_eleven_movies):
+    def test_filters_get_movies_without_all_fields(self, super_admin, create_eleven_movies):
         """
         A-GET-POS-01
         Проверка дефолтных значений фильтров и структуры ответа относительно схемы FindAllMoviesResponse
@@ -234,7 +243,7 @@ class TestsMoviesPositive:
         params = {}
 
         # Act: GET /movies без фильтров
-        response = api_manager.movies_api.get_movies(params=params).json()
+        response = super_admin.api.movies_api.get_movies(params=params).json()
 
         # Assert: верхнеуровневая структура ответа и дефолты пагинации
         assert isinstance(response["movies"], list), "movies должен быть массивом"
@@ -274,7 +283,7 @@ class TestsMoviesPositive:
         reason="Сервер не возвращает 'published'=False фильмы что не соответствуют контракту",
         strict=True
     )
-    def test_filters_get_movies_with_correct_fields(self, api_manager, filters_for_movies_n_movies_for_filters):
+    def test_filters_get_movies_with_correct_fields(self, super_admin, filters_for_movies_n_movies_for_filters):
         """
         A-GET-POS-02
         Проверка устойчивости контракта при валидных параметрах
@@ -283,7 +292,7 @@ class TestsMoviesPositive:
         params = filters_for_movies_n_movies_for_filters
 
         # Act: GET /movies с валидными фильтрами
-        response = api_manager.movies_api.get_movies(params=params).json()
+        response = super_admin.api.movies_api.get_movies(params=params).json()
 
         # Assert: верхнеуровневая структура ответа и пагинация под фильтрами
         assert isinstance(response["movies"], list), "movies должен быть массивом"
@@ -311,9 +320,9 @@ class TestsMoviesPositive:
             assert 0 <= movie["rating"] <= 5
 
     @pytest.mark.smoke
-    def test_movie_patch_one_field(self, superadmin_api_manager, movie_payload, movie_factory, review_factory):
+    def test_movie_patch_one_field(self, super_admin, movie_payload, movie_factory, review_factory):
         """
-        G-PATCH-POS-01 (Checklist)
+        G-PATCH-POS-01 
         Редактирование одного поля:
         PATCH /movies/{id существующего фильма}
         """
@@ -328,7 +337,7 @@ class TestsMoviesPositive:
         patch_payload = {"name": new_name}
 
         # Act: PATCH /movies/{id} только с одним полем
-        response = superadmin_api_manager.movies_api.update_movie(movies_id, patch_payload).json()
+        response = super_admin.api.movies_api.update_movie(movies_id, patch_payload).json()
 
         # Assert: обязательные поля, которые контракт PATCH реально возвращает (без reviews)
         required_fields = (
@@ -358,7 +367,7 @@ class TestsMoviesPositive:
         assert response["rating"] == review["rating"]
 
         # Assert: отзывы не входят в контракт PATCH — проверяем их через отдельный GET
-        fetched_body = superadmin_api_manager.movies_api.get_movie_by_id(movies_id).json()
+        fetched_body = super_admin.api.movies_api.get_movie_by_id(movies_id).json()
         assert isinstance(fetched_body["reviews"], list), "reviews должен быть массивом"
         assert len(fetched_body["reviews"]) == 1, "Ожидался ровно один отзыв у фильма"
         actual_review = fetched_body["reviews"][0]
@@ -367,9 +376,9 @@ class TestsMoviesPositive:
         assert actual_review["text"] == review["text"]
 
     @pytest.mark.smoke
-    def test_movie_patch_multiple_fields(self, superadmin_api_manager, movie_payload, movie_factory, review_factory):
+    def test_movie_patch_multiple_fields(self, super_admin, movie_payload, movie_factory, review_factory):
         """
-        G-PATCH-POS-02 (Checklist)
+        G-PATCH-POS-02 
         Редактирование нескольких полей:
         PATCH /movies/{id существующего фильма}
         """
@@ -390,7 +399,7 @@ class TestsMoviesPositive:
         }
 
         # Act: PATCH /movies/{id} с несколькими полями
-        response = superadmin_api_manager.movies_api.update_movie(movies_id, patch_payload).json()
+        response = super_admin.api.movies_api.update_movie(movies_id, patch_payload).json()
 
         # Assert: обязательные поля, которые контракт PATCH реально возвращает (без reviews)
         required_fields = (
@@ -420,7 +429,7 @@ class TestsMoviesPositive:
         assert response["rating"] == review["rating"]
 
         # Assert: отзывы не входят в контракт PATCH — проверяем их через отдельный GET
-        fetched_body = superadmin_api_manager.movies_api.get_movie_by_id(movies_id).json()
+        fetched_body = super_admin.api.movies_api.get_movie_by_id(movies_id).json()
         assert isinstance(fetched_body["reviews"], list), "reviews должен быть массивом"
         assert len(fetched_body["reviews"]) == 1, "Ожидался ровно один отзыв у фильма"
         actual_review = fetched_body["reviews"][0]
@@ -429,9 +438,9 @@ class TestsMoviesPositive:
         assert actual_review["text"] == review["text"]
 
     @pytest.mark.smoke
-    def test_delete_existing_movie(self, superadmin_api_manager, movie_payload, movie_factory):
+    def test_delete_existing_movie(self, super_admin, movie_payload, movie_factory):
         """
-        D-DELETE-POS-01 (Checklist)
+        D-DELETE-POS-01 
         Удаление существующего фильма:
         DELETE /movies/{id существующего фильма}
         """
@@ -439,8 +448,8 @@ class TestsMoviesPositive:
         movie = movie_factory(movie_payload)
         movies_id = movie["id"]
 
-        # Act: DELETE /movies/{id} под ролью SUPER_ADMIN
-        response = superadmin_api_manager.movies_api.delete_movie(movies_id).json()
+        # Act: DELETE /movies/{id} под ролью super_admin.api
+        response = super_admin.api.movies_api.delete_movie(movies_id).json()
 
         # Assert: обязательные поля схемы MovieResponse в теле ответа
         required_fields = (
@@ -465,14 +474,14 @@ class TestsMoviesPositive:
         assert isinstance(response["rating"], (int, float)) and not isinstance(response["rating"], bool)
 
         # Assert: фильм действительно удалён — GET /movies/{id} возвращает 404
-        fetched = superadmin_api_manager.movies_api.get_movie_by_id(movies_id, expected_status=404)
+        fetched = super_admin.api.movies_api.get_movie_by_id(movies_id, expected_status=404)
 
 
 class TestsMoviesNegative:
     @pytest.mark.smoke
-    def test_create_movie_without_name_field(self, superadmin_api_manager, movie_payload):
+    def test_create_movie_without_name_field(self, super_admin, movie_payload):
         """
-        V-POST-NEG-01 (Checklist)
+        V-POST-NEG-01 
         Проверка отсутствия обязательного поля name.
         """
         # Arrange: убираем обязательное поле name из валидного payload
@@ -480,10 +489,10 @@ class TestsMoviesNegative:
         movie_without_name.pop("name", None)
 
         # Act: создаём фильм без name
-        superadmin_api_manager.movies_api.create_movie(movie_without_name, expected_status=400)
+        super_admin.api.movies_api.create_movie(movie_without_name, expected_status=400)
 
     @pytest.mark.smoke
-    def test_filters_movie_with_invalid_field(self, api_manager, filters_for_movies_n_movies_for_filters):
+    def test_filters_movie_with_invalid_field(self, super_admin, filters_for_movies_n_movies_for_filters):
         """
         A-GET-NEG-01
         Проверка невалидных типов значений параметров
@@ -493,10 +502,10 @@ class TestsMoviesNegative:
         params["pageSize"] = "abc"
 
         # Act: GET /movies с не валидными фильтрами
-        api_manager.movies_api.get_movies(params=params, expected_status=400)
+        super_admin.api.movies_api.get_movies(params=params, expected_status=400)
 
     @pytest.mark.smoke
-    def test_filters_movie_with_invalid_enum_field(self, api_manager, filters_for_movies_n_movies_for_filters):
+    def test_filters_movie_with_invalid_enum_field(self, super_admin, filters_for_movies_n_movies_for_filters):
         """
         A-GET-NEG-02
         Проверка невалидных значений enum-полей
@@ -506,11 +515,11 @@ class TestsMoviesNegative:
         params["locations"] = "ABC"
 
         # Act: GET /movies с не валидными фильтрами
-        api_manager.movies_api.get_movies(params=params, expected_status=400)
+        super_admin.api.movies_api.get_movies(params=params, expected_status=400)
 
     @pytest.mark.smoke
     @pytest.mark.regression
-    def test_get_movie_with_non_existent_id(self, movie_factory, movie_payload, superadmin_api_manager):
+    def test_get_movie_with_non_existent_id(self, movie_factory, movie_payload, super_admin):
         """
         B-GET-NEG-01
         Проверка несуществующего id
@@ -519,10 +528,10 @@ class TestsMoviesNegative:
         # Arrange: создаём фильм, сохраняем тестовый ID и удаляем фильм
         movie = movie_factory(movie_payload)
         test_movie_id = movie["id"]
-        superadmin_api_manager.movies_api.delete_movie(test_movie_id)
+        super_admin.api.movies_api.delete_movie(test_movie_id)
 
         # Act: GET /movies/{id} под ролью SUPER_ADMIN что бы не дёргать лишнего
-        superadmin_api_manager.movies_api.get_movie_by_id(test_movie_id, expected_status = 404)
+        super_admin.api.movies_api.get_movie_by_id(test_movie_id, expected_status = 404)
 
     @pytest.mark.smoke
     @pytest.mark.regression
@@ -530,7 +539,7 @@ class TestsMoviesNegative:
         reason="Сервер возвращает 500 вместо 400/404 при невалидном типе id",
         strict=True
     )
-    def test_get_movies_with_invalid_id(self, api_manager):
+    def test_get_movies_with_invalid_id(self, unauthenticated_api):
         """
         B-GET-NEG-02
         Проверка невалидного типа id
@@ -540,11 +549,11 @@ class TestsMoviesNegative:
         invalid_movie_id = "abc"
 
         # Act: GET /movies/{id}
-        api_manager.movies_api.get_movie_by_id(invalid_movie_id, expected_status=(400, 404))
+        unauthenticated_api.movies_api.get_movie_by_id(invalid_movie_id, expected_status=(400, 404))
 
     @pytest.mark.smoke
     @pytest.mark.regression
-    def test_create_movie_with_invalid_enum_field(self, superadmin_api_manager, movie_payload):
+    def test_create_movie_with_invalid_enum_field(self, super_admin, movie_payload):
         """
         V-POST-NEG-02 Проверка невалидного значения enum-поля
         Шаг 1. Отправить POST /movies с location=ABC;
@@ -554,39 +563,39 @@ class TestsMoviesNegative:
         params["location"] = "ABC"
 
         # Act: POST /movies с location=ABC
-        superadmin_api_manager.movies_api.create_movie(params, expected_status=400)
+        super_admin.api.movies_api.create_movie(params, expected_status=400)
 
     @pytest.mark.smoke
-    def test_create_movie_without_superadmin_role(self, api_manager, movie_payload):
+    def test_create_movie_without_superadmin_role(self, unauthenticated_api, movie_payload):
         """
-        V-POST-NEG-04 (Checklist)
+        V-POST-NEG-04 
         Проверка доступа без роли SUPER_ADMIN:
         POST /movies под ролью PUBLIC (без авторизации).
         """
         # Act: POST /movies без авторизации
-        api_manager.movies_api.create_movie(movie_payload, expected_status=401)
+        unauthenticated_api.movies_api.create_movie(movie_payload, expected_status=401)
 
     @pytest.mark.smoke
-    def test_patch_movie_with_non_existent_id(self, movie_factory, superadmin_api_manager, movie_payload):
+    def test_patch_movie_with_non_existent_id(self, movie_factory, super_admin, movie_payload):
         """
-        G-PATCH-NEG-01 (Checklist)
+        G-PATCH-NEG-01 
         Проверка несуществующего id:
         PATCH /movies/{id заведомо несуществующего фильма}.
         """
         # Arrange: создаём фильм и удаляем его, чтобы id гарантированно не существовал
         movie = movie_factory(movie_payload)
         non_existent_id = movie["id"]
-        superadmin_api_manager.movies_api.delete_movie(non_existent_id)
+        super_admin.api.movies_api.delete_movie(non_existent_id)
 
         # Act: PATCH /movies/{id несуществующего фильма}
-        superadmin_api_manager.movies_api.update_movie(
+        super_admin.api.movies_api.update_movie(
             non_existent_id, {"name": "Новое имя"}, expected_status=404
         )
 
     @pytest.mark.smoke
-    def test_patch_movie_with_invalid_enum_field(self, superadmin_api_manager, movie_factory, movie_payload):
+    def test_patch_movie_with_invalid_enum_field(self, super_admin, movie_factory, movie_payload):
         """
-        G-PATCH-NEG-02 (Checklist)
+        G-PATCH-NEG-02 
         Проверка невалидного значения enum-поля:
         PATCH /movies/{id} с location=ABC.
         """
@@ -595,14 +604,14 @@ class TestsMoviesNegative:
         movies_id = movie["id"]
 
         # Act: PATCH с невалидным location
-        superadmin_api_manager.movies_api.update_movie(
+        super_admin.api.movies_api.update_movie(
             movies_id, {"location": "ABC"}, expected_status=400
         )
 
     @pytest.mark.smoke
-    def test_patch_movie_without_superadmin_role(self, api_manager, movie_payload, movie_factory):
+    def test_patch_movie_without_superadmin_role(self, unauthenticated_api, movie_payload, movie_factory):
         """
-        G-PATCH-NEG-03 (Checklist)
+        G-PATCH-NEG-03 
         Проверка доступа без роли SUPER_ADMIN:
         PATCH /movies/{id} под ролью PUBLIC.
         """
@@ -611,31 +620,31 @@ class TestsMoviesNegative:
         movies_id = movie["id"]
 
         # Act: PATCH без авторизации
-        api_manager.movies_api.update_movie(
+        unauthenticated_api.movies_api.update_movie(
             movies_id, {"name": "Хакерское имя"}, expected_status=(401, 403)
         )
 
     @pytest.mark.smoke
-    def test_delete_movie_with_non_existent_id(self, movie_factory, superadmin_api_manager, movie_payload):
+    def test_delete_movie_with_non_existent_id(self, movie_factory, super_admin, movie_payload):
         """
-        D-DELETE-NEG-01 (Checklist)
+        D-DELETE-NEG-01 
         Проверка несуществующего id:
         DELETE /movies/{id заведомо несуществующего фильма}.
         """
         # Arrange: создаём фильм и удаляем, чтобы id гарантированно не существовал
         movie = movie_factory(movie_payload)
         non_existent_id = movie["id"]
-        superadmin_api_manager.movies_api.delete_movie(non_existent_id)
+        super_admin.api.movies_api.delete_movie(non_existent_id)
 
         # Act: повторный DELETE того же id
-        superadmin_api_manager.movies_api.delete_movie(
+        super_admin.api.movies_api.delete_movie(
             non_existent_id, expected_status=404
         )
 
     @pytest.mark.smoke
-    def test_delete_movie_without_superadmin_role(self, api_manager, movie_payload, movie_factory):
+    def test_delete_movie_without_superadmin_role(self, unauthenticated_api, movie_payload, movie_factory):
         """
-        D-DELETE-NEG-02 (Checklist)
+        D-DELETE-NEG-02 
         Проверка доступа без роли SUPER_ADMIN:
         DELETE /movies/{id} под ролью PUBLIC.
         """
@@ -644,7 +653,7 @@ class TestsMoviesNegative:
         movies_id = movie["id"]
 
         # Act: DELETE без авторизации
-        api_manager.movies_api.delete_movie(
+        unauthenticated_api.movies_api.delete_movie(
             movies_id, expected_status=(401, 403)
         )
 
@@ -652,9 +661,9 @@ class TestsMoviesNegative:
 class TestsGenrePositive:
     @pytest.mark.smoke
     @pytest.mark.regression
-    def test_get_genre_by_id(self, api_manager, create_genre):
+    def test_get_genre_by_id(self, unauthenticated_api, create_genre):
         """
-        V-POST-POS-0 (Checklist)
+        V-POST-POS-0 
         Получение жанра по ID.
         Использует фикстуру created_genre для подготовки данных.
         """
@@ -662,7 +671,7 @@ class TestsGenrePositive:
         genre_id = create_genre["id"]
 
         # Act: GET /genres/{id} (эндпоинт публичный)
-        response = api_manager.genres_api.get_genre_id_by_id(genre_id).json()
+        response = unauthenticated_api.genres_api.get_genre_id_by_id(genre_id).json()
 
         # Assert: вернулся именно тот жанр, который мы создали
         assert response["id"] == genre_id

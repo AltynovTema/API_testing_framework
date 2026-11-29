@@ -41,6 +41,14 @@ def user_session():
     for user in user_pool:
         user.close_session()
 
+@pytest.fixture(scope="function")
+def unauthenticated_api(user_session):
+    """
+    Создаёт чистый ApiManager без авторизации для публичных эндпоинтов.
+    Сессия автоматически закроется в teardown фикстуры user_session.
+    """
+    return user_session()
+
 @pytest.fixture(scope="session")
 def super_admin(user_session):
     new_session = user_session()
@@ -100,81 +108,7 @@ def common_user(user_session, super_admin, random_user_data_with_service_fields)
     return common_user_obj
 
 @pytest.fixture(scope="session")
-def http_session() -> requests.Session:
-    """
-    Создаёт объект requests.Session().
-
-    Сессия позволяет сохранять cookies и заголовки между запросами.
-    scope="session" — создаётся один раз на весь прогон тестов.
-    """
-    session = requests.Session()
-    yield session
-    session.close()
-
-@pytest.fixture(scope="session")
-def api_manager(http_session: requests.Session) -> ApiManager:
-    """Предоставляет готовый ApiManager с инициализированной сессией (без авторизации)."""
-    return ApiManager(http_session)
-
-@pytest.fixture(scope="function")
-def registered_user(
-    api_manager: ApiManager, random_user_data
-) -> dict:
-    """
-    Регистрирует нового пользователя и добавляет server-generated поле 'id'.
-
-    Цепочка фикстур: user_for_tests -> api_manager -> registered_user.
-    """
-    response = api_manager.auth_api.register_user(random_user_data).json()
-    random_user_data["id"] = response["id"]
-    return random_user_data
-
-@pytest.fixture(scope="function")
-def authenticated_user(
-        api_manager: ApiManager, registered_user
-) -> dict:
-    """
-    Аутентифицирует нового пользователя в системе и добавляет Barer-token и refrash-token доступа.
-
-    Цепочка фикстур: user_for_tests -> api_manager -> registered_user -> authenticated_user.
-    """
-    api_manager.auth_api.authenticate((registered_user["email"], registered_user["password"]))
-    return registered_user
-
-
-@pytest.fixture(scope="session")
-def super_admin_http_session() -> requests.Session:
-    """
-    Создаёт объект requests.Session() для SUPER_ADMIN.
-
-    Сессия позволяет сохранять cookies и заголовки между запросами.
-    Создает отдельную сессию для SUPER_ADMIN, чтобы не смешивать токены.
-    """
-    session = requests.Session()
-    yield session
-    session.close()
-
-@pytest.fixture(scope="session")
-def superadmin_api_manager(super_admin_http_session: requests.Session) -> ApiManager:
-    """
-    Предоставляет ApiManager с правами SUPER_ADMIN.
-    Использует отдельную сессию super_admin_http_session.
-    """
-    admin_api_manager = ApiManager(super_admin_http_session)
-
-    # Берем креды из .env
-    username = USERNAME
-    password = PASSWORD
-    assert username and password, "Не найдены креды SUPER_ADMIN в .env"
-
-    # Авторизуемся
-    admin_api_manager.auth_api.authenticate((username, password))
-
-    return admin_api_manager
-
-
-@pytest.fixture(scope="session")
-def create_genre(superadmin_api_manager: ApiManager):
+def create_genre(super_admin: User):
     """
     Создаёт жанр один раз на весь прогон и удаляет после всех тестов.
     """
@@ -182,14 +116,14 @@ def create_genre(superadmin_api_manager: ApiManager):
     genre_payload = data_generator.generate_genre_name()
 
     # Передаем этот dict напрямую в create_genre
-    genre_data = superadmin_api_manager.genres_api.create_genre(genre_payload).json()
+    genre_data = super_admin.api.genres_api.create_genre(genre_payload).json()
 
     # Эта проверка полезна, так как мы хотим убедиться, что ID вернулся
     assert "id" in genre_data, f"В ответе нет id: {genre_data}"
 
     yield genre_data
 
-    superadmin_api_manager.genres_api.delete_genre(genre_data["id"])
+    super_admin.api.genres_api.delete_genre(genre_data["id"])
 
 @pytest.fixture(scope="function")
 def movie_payload(create_genre) -> dict:
@@ -199,7 +133,7 @@ def movie_payload(create_genre) -> dict:
     return movie_data
 
 @pytest.fixture(scope="function")
-def movie_factory(superadmin_api_manager, create_genre):
+def movie_factory(super_admin: User, create_genre: dict):
     """Создаёт фильмы и гарантированно удаляет их даже при падении assert'ов в тесте."""
     created_ids = []
 
@@ -207,7 +141,7 @@ def movie_factory(superadmin_api_manager, create_genre):
         payload = payload.copy()
         payload.setdefault("genreId", create_genre["id"])
         # send_request уже валидирует статус через expected_status — ассерт избыточен
-        response = superadmin_api_manager.movies_api.create_movie(payload)
+        response = super_admin.api.movies_api.create_movie(payload)
         body = response.json()
         created_ids.append(body["id"])
         return body
@@ -215,12 +149,12 @@ def movie_factory(superadmin_api_manager, create_genre):
     yield _create
 
     for movie_id in created_ids:
-        superadmin_api_manager.movies_api.delete_movie(
+        super_admin.api.movies_api.delete_movie(
             movie_id, expected_status=(200, 204, 404)
         )
 
 @pytest.fixture(scope="function")
-def review_factory(superadmin_api_manager):
+def review_factory(super_admin: User):
     created_reviews = []
 
     def _create(movie_id: int, payload: dict | None = None) -> dict:
@@ -229,7 +163,7 @@ def review_factory(superadmin_api_manager):
             review_data.update(payload)
 
         # send_request уже валидирует статус через expected_status — ассерт избыточен
-        response = superadmin_api_manager.movies_api.create_review(movie_id, review_data)
+        response = super_admin.api.movies_api.create_review(movie_id, review_data)
         body = response.json()
         review = body[0] if isinstance(body, list) else body
         created_reviews.append((movie_id, review["userId"]))
@@ -239,14 +173,14 @@ def review_factory(superadmin_api_manager):
 
     for movie_id, user_id in created_reviews:
         try:
-            superadmin_api_manager.movies_api.delete_review(movie_id, user_id)
+            super_admin.api.movies_api.delete_review(movie_id, user_id)
         except Exception as e:
             logger.warning(
                 f"Не удалось удалить отзыв user={user_id} у фильма {movie_id}: {e}"
             )
 
 @pytest.fixture(scope="function")
-def create_movie_with_name(create_genre, superadmin_api_manager):
+def create_movie_with_name(super_admin: User, create_genre: dict):
     """
     Фабрика: создаёт фильм с произвольным name (в т.ч. не-ASCII),
     возвращает созданный объект и удаляет фильм после теста.
@@ -260,7 +194,7 @@ def create_movie_with_name(create_genre, superadmin_api_manager):
         movie_data["published"] = True # Поскольку ручка забагована!
 
         # send_request уже валидирует статус 201 через expected_status по умолчанию
-        response = superadmin_api_manager.movies_api.create_movie(movie_data)
+        response = super_admin.api.movies_api.create_movie(movie_data)
         movie = response.json()
         assert movie["name"] == name, (
             f"Сервер уже на этапе создания исказил name: "
@@ -272,12 +206,12 @@ def create_movie_with_name(create_genre, superadmin_api_manager):
     yield _factory
 
     for movie_id in created:
-        superadmin_api_manager.movies_api.delete_movie(
+        super_admin.api.movies_api.delete_movie(
             movie_id, expected_status=(200, 204, 404)
         )
 
 @pytest.fixture(scope="session")
-def create_eleven_movies(create_genre, superadmin_api_manager):
+def create_eleven_movies(super_admin: User, create_genre: dict):
     """
     Создаёт фильм 11 раз на весь прогон и удаляет после всех тестов.
     """
@@ -286,17 +220,17 @@ def create_eleven_movies(create_genre, superadmin_api_manager):
         for _ in range(11):
             movie_data = data_generator.generate_movie_data()
             movie_data["genreId"] = create_genre["id"]
-            response = superadmin_api_manager.movies_api.create_movie(movie_data)  # ← было movie_factory
+            response = super_admin.api.movies_api.create_movie(movie_data)  # ← было movie_factory
             movies.append(response.json())
         yield movies
     finally:
         for movie in movies:
-            superadmin_api_manager.movies_api.delete_movie(
+            super_admin.api.movies_api.delete_movie(
                 movie["id"], expected_status=(200, 204, 404)
             )
 
 @pytest.fixture(scope="session")
-def filters_for_movies_n_movies_for_filters(create_genre, superadmin_api_manager):
+def filters_for_movies_n_movies_for_filters(super_admin: User, create_genre: dict):
     """
     Создаёт фильмы и возвращает сгенерированные фильтры для get /movies
     """
@@ -307,11 +241,11 @@ def filters_for_movies_n_movies_for_filters(create_genre, superadmin_api_manager
         for _ in range(11):
             movie_data = data_generator.generate_movie_data_for_filters(filters)
             movie_data["genreId"] = filters["genreId"]
-            response = superadmin_api_manager.movies_api.create_movie(movie_data)
+            response = super_admin.api.movies_api.create_movie(movie_data)
             created_ids.append(response.json()["id"])
         yield filters
     finally:
         for movie_id in created_ids:
-            superadmin_api_manager.movies_api.delete_movie(
+            super_admin.api.movies_api.delete_movie(
                 movie_id, expected_status=(200, 204, 404)
             )

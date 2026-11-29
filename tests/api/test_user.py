@@ -14,7 +14,7 @@ class TestsUserPositive:
         # Assert: проверка ответа сервера на соответствие контракту
         expected_keys = ('id', 'email', 'fullName', 'roles', 'verified', 'createdAt', 'banned')
         for key in expected_keys:
-            assert key in expected_keys, f"В ответе отсутствует ключ '{key}'"
+            assert key in response, f"В ответе отсутствует ключ '{key}'"
 
         # Assert: проверка типов данных и значений сгенерированных сервером
         assert isinstance(response['id'], str) and not isinstance(response['id'], bool), "ID должен быть строкой"
@@ -73,6 +73,6 @@ class TestsUserNegative:
         Получение юзера по id с неверной ролью обычного пользователя
         """
         # Act: создаём нового юзера через common_user и дергаем его же через user_api.get_user по ID
-        common_user.api.user_api.get_user(common_user.id, expected_status=403).json()
+        common_user.api.user_api.get_user(common_user.id, expected_status=403)
         # Act: создаём нового юзера через common_user и дергаем его же через user_api.get_user по Email
-        common_user.api.user_api.get_user(common_user.email, expected_status=403).json()
+        common_user.api.user_api.get_user(common_user.email, expected_status=403)

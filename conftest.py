@@ -156,50 +156,59 @@ def admin_user(user_factory, super_admin):
 # ====================        ФИКСТУРЫ ДЛЯ 'MOVIS'          ====================
 
 @pytest.fixture(scope="session")
-def create_genre(super_admin: User):
+def genre_factory(super_admin: User):
     """
-    Создаёт жанр один раз на весь прогон и удаляет после всех тестов.
+    Фабрика жанров.
+    Принимает готовый payload или переопределение имени (name="..."),
+    создаёт жанр и гарантированно удаляет все созданные жанры после сессии.
     """
-    # generate_genre_name уже возвращает dict {"name": "..."}
-    genre_payload = data_generator.generate_genre_name()
+    created_ids = []
 
-    # Передаем этот dict напрямую в create_genre
-    genre_data = super_admin.api.genres_api.create_genre(genre_payload).json()
+    def _create(payload: dict | None = None, **overrides) -> dict:
+        # generate_genre_name возвращает dict {"name": "..."} если не передан payload
+        genre_data = payload.copy() if payload else data_generator.generate_genre_name()
+        genre_data.update(overrides)
 
-    # Эта проверка полезна, так как мы хотим убедиться, что ID вернулся
-    assert "id" in genre_data, f"В ответе нет id: {genre_data}"
+        genre = super_admin.api.genres_api.create_genre(genre_data).json()
+        # Проверяет что сервер вернул ID
+        assert "id" in genre, f"В ответе нет id: {genre}"
+        created_ids.append(genre["id"])
+        return genre
 
-    yield genre_data
+    yield _create
 
-    super_admin.api.genres_api.delete_genre(genre_data["id"])
+    for genre_id in created_ids:
+        super_admin.api.genres_api.delete_genre(genre_id, expected_status=(200, 204, 404))
 
 @pytest.fixture(scope="function")
-def movie_payload(create_genre) -> dict:
+def movie_payload(genre_factory) -> dict:
     """Готовит валидный payload для создания фильма, но НЕ создаёт его."""
     movie_data = data_generator.generate_movie_data()
-    movie_data["genreId"] = create_genre["id"]
+    movie_data["genreId"] = genre_factory()["id"]
     return movie_data
 
 @pytest.fixture(scope="function")
-def movie_factory(super_admin: User, create_genre: dict):
-    """Создаёт фильмы и гарантированно удаляет их даже при падении assert'ов в тесте."""
+def movie_factory(super_admin: User, genre_factory):
+    """
+    Фабрика фильмов.
+    Принимает готовый payload и/или любые переопределения полей (name="...", published=True).
+    """
     created_ids = []
 
-    def _create(payload: dict) -> dict:
-        payload = payload.copy()
-        payload.setdefault("genreId", create_genre["id"])
-        # send_request уже валидирует статус через expected_status — ассерт избыточен
-        response = super_admin.api.movies_api.create_movie(payload)
-        body = response.json()
-        created_ids.append(body["id"])
-        return body
+    def _create(payload: dict | None = None, **overrides) -> dict:
+        data = payload.copy() if payload else data_generator.generate_movie_data()
+        if not data.get("genreId"):
+            data["genreId"] = genre_factory()["id"]
+        data.update(overrides)
+
+        movie = super_admin.api.movies_api.create_movie(data).json()
+        created_ids.append(movie["id"])
+        return movie
 
     yield _create
 
     for movie_id in created_ids:
-        super_admin.api.movies_api.delete_movie(
-            movie_id, expected_status=(200, 204, 404)
-        )
+        super_admin.api.movies_api.delete_movie(movie_id, expected_status=(200, 204, 404))
 
 @pytest.fixture(scope="function")
 def review_factory(super_admin: User):
@@ -227,73 +236,45 @@ def review_factory(super_admin: User):
                 f"Не удалось удалить отзыв user={user_id} у фильма {movie_id}: {e}"
             )
 
-@pytest.fixture(scope="function")
-def create_movie_with_name(super_admin: User, create_genre: dict):
-    """
-    Фабрика: создаёт фильм с произвольным name (в т.ч. не-ASCII),
-    возвращает созданный объект и удаляет фильм после теста.
-    """
-    created = []
-
-    def _factory(name: str) -> dict:
-        movie_data = data_generator.generate_movie_data()
-        movie_data["genreId"] = create_genre["id"]
-        movie_data["name"] = name
-        movie_data["published"] = True # Поскольку ручка забагована!
-
-        # send_request уже валидирует статус 201 через expected_status по умолчанию
-        response = super_admin.api.movies_api.create_movie(movie_data)
-        movie = response.json()
-        assert movie["name"] == name, (
-            f"Сервер уже на этапе создания исказил name: "
-            f"{movie['name']!r} != {name!r}"
-        )
-        created.append(movie["id"])
-        return movie
-
-    yield _factory
-
-    for movie_id in created:
-        super_admin.api.movies_api.delete_movie(
-            movie_id, expected_status=(200, 204, 404)
-        )
 
 @pytest.fixture(scope="session")
-def create_eleven_movies(super_admin: User, create_genre: dict):
+def movies_batch_factory(super_admin: User, genre_factory):
     """
-    Создаёт фильм 11 раз на весь прогон и удаляет после всех тестов.
+    Фабрика пачки фильмов на сессию.
+    Если передан словарь params (рамки фильтров) — генерирует фильмы строго внутри этих рамок.
     """
-    movies = []
-    try:
-        for _ in range(11):
-            movie_data = data_generator.generate_movie_data()
-            movie_data["genreId"] = create_genre["id"]
-            response = super_admin.api.movies_api.create_movie(movie_data)  # ← было movie_factory
-            movies.append(response.json())
-        yield movies
-    finally:
-        for movie in movies:
-            super_admin.api.movies_api.delete_movie(
-                movie["id"], expected_status=(200, 204, 404)
-            )
-
-@pytest.fixture(scope="session")
-def filters_for_movies_n_movies_for_filters(super_admin: User, create_genre: dict):
-    """
-    Создаёт фильмы и возвращает сгенерированные фильтры для get /movies
-    """
-    filters = data_generator.generate_movie_filter_params()
-    filters["genreId"] = create_genre["id"]
     created_ids = []
-    try:
-        for _ in range(11):
-            movie_data = data_generator.generate_movie_data_for_filters(filters)
-            movie_data["genreId"] = filters["genreId"]
-            response = super_admin.api.movies_api.create_movie(movie_data)
-            created_ids.append(response.json()["id"])
-        yield filters
-    finally:
-        for movie_id in created_ids:
-            super_admin.api.movies_api.delete_movie(
-                movie_id, expected_status=(200, 204, 404)
-            )
+
+    def _create(count: int = 11, params: dict | None = None) -> list[dict]:
+        movies = []
+        genre_id = (params or {}).get("genreId") or genre_factory()["id"]
+
+        for _ in range(count):
+            if params is not None:
+                data = data_generator.generate_movie_data_for_filters(params)
+            else:
+                data = data_generator.generate_movie_data()
+
+            data["genreId"] = genre_id
+            movie = super_admin.api.movies_api.create_movie(data).json()
+            created_ids.append(movie["id"])
+            movies.append(movie)
+        return movies
+
+    yield _create
+
+    for movie_id in created_ids:
+        super_admin.api.movies_api.delete_movie(movie_id, expected_status=(200, 204, 404))
+
+@pytest.fixture(scope="session")
+def movie_filter_params(movies_batch_factory, genre_factory) -> dict:
+    """
+    Фикстура параметров для тестов фильтрации:
+    генерирует валидные фильтры и заказывает у фабрики 11 фильмов под эти рамки.
+    """
+    params = data_generator.generate_movie_filter_params()
+    params["genreId"] = genre_factory()["id"]
+    # params["published"] = True  # <-- Фиксируем True, чтобы созданные фильмы всегда находились
+
+    movies_batch_factory(count=11, params=params)
+    return params

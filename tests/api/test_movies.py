@@ -62,20 +62,24 @@ class TestsMoviesPositive:
     def test_get_movies_name_encoding_non_ascii(
             self,
             super_admin,
-            create_movie_with_name,
-            create_genre,
+            movie_factory,
+            genre_factory,
     ):
         """
-        A-GET-POS-03 
+        A-GET-POS-03
         Проверка кодировки поля movies[].name (не-ASCII):
         кириллица и эмодзи должны возвращаться побайтово в UTF-8.
         """
         CYRILLIC_MOVIE_NAME = "Кириллическое название"
         EMOJI_MOVIE_NAME = "Фильм с эмодзи 🎬🍿"
+        genre = genre_factory()
 
-        # Arrange: создаём два фильма с не-ASCII именами (+ movie_data["published"] = True - ручка забагована!)
-        cyrillic_movie = create_movie_with_name(CYRILLIC_MOVIE_NAME)
-        emoji_movie = create_movie_with_name(EMOJI_MOVIE_NAME)
+        # Arrange: создаём два фильма с не-ASCII именами (+ published=True — ручка забагована!)
+        cyrillic_movie = movie_factory(name=CYRILLIC_MOVIE_NAME, genreId=genre["id"], published=True)
+        emoji_movie = movie_factory(name=EMOJI_MOVIE_NAME, genreId=genre["id"], published=True)
+        assert cyrillic_movie["name"] == CYRILLIC_MOVIE_NAME
+        assert emoji_movie["name"] == EMOJI_MOVIE_NAME
+
         expected = {
             cyrillic_movie["id"]: CYRILLIC_MOVIE_NAME,
             emoji_movie["id"]: EMOJI_MOVIE_NAME,
@@ -83,7 +87,7 @@ class TestsMoviesPositive:
 
         # Act: GET /movies с фильтром по genreId (гарантированно включает наши фильмы)
         params = {
-            "genreId": create_genre["id"],
+            "genreId": genre["id"],
             "pageSize": 20,
             "page": 1,
         }
@@ -233,13 +237,14 @@ class TestsMoviesPositive:
 
     @pytest.mark.smoke
     @pytest.mark.regression
-    def test_filters_get_movies_without_all_fields(self, super_admin, create_eleven_movies):
+    def test_filters_get_movies_without_all_fields(self, super_admin, movies_batch_factory):
         """
         A-GET-POS-01
         Проверка дефолтных значений фильтров и структуры ответа относительно схемы FindAllMoviesResponse
         при получении афиш фильмов
         """
-        # Arrange: пустые параметры — проверяем дефолты пагинации
+        # Arrange: создаём 11 фильмов и передаём пустые параметры — проверяем дефолты пагинации
+        movies_batch_factory(count=11)
         params = {}
 
         # Act: GET /movies без фильтров
@@ -281,15 +286,15 @@ class TestsMoviesPositive:
     @pytest.mark.smoke
     @pytest.mark.xfail(
         reason="Сервер не возвращает 'published'=False фильмы что не соответствуют контракту",
-        strict=True
+        strict=False,  # Поставили False, так как фикстура случайно генерирует и True, и False
     )
     def test_filters_get_movies_with_correct_fields(self, super_admin, filters_for_movies_n_movies_for_filters):
         """
         A-GET-POS-02
         Проверка устойчивости контракта при валидных параметрах
         """
-        # Arrange: подготавливаем фильтры и гарантированно подходящие под них фильмы
-        params = filters_for_movies_n_movies_for_filters
+        # Arrange: копируем фильтры из фикстуры (чтобы не менять исходный словарь)
+        params = filters_for_movies_n_movies_for_filters.copy()
 
         # Act: GET /movies с валидными фильтрами
         response = super_admin.api.movies_api.get_movies(params=params).json()
@@ -297,10 +302,13 @@ class TestsMoviesPositive:
         # Assert: верхнеуровневая структура ответа и пагинация под фильтрами
         assert isinstance(response["movies"], list), "movies должен быть массивом"
         assert response["movies"], "movies не должен быть пустым"
+        assert len(response["movies"]) <= params["pageSize"], (
+            f"Вернулось {len(response['movies'])} фильмов, что больше запрошенного pageSize={params['pageSize']}"
+        )
         assert response["count"] >= 11
-        assert response["page"] in (1, 2)
-        assert response["pageSize"] in range(21)
-        assert response["pageCount"] >= 2
+        assert response["page"] == params["page"]
+        assert response["pageSize"] == params["pageSize"]
+        assert response["pageCount"] >= 1
 
         # Assert: каждый элемент movies содержит обязательные поля корректных типов
         # и укладывается в переданные фильтры
@@ -311,13 +319,101 @@ class TestsMoviesPositive:
             assert params["minPrice"] <= movie["price"] <= params["maxPrice"]
             assert movie["description"] is None or isinstance(movie["description"], str)
             assert movie["imageUrl"] is None or isinstance(movie["imageUrl"], str)
-            assert movie["location"] in ("MSK", "SPB")
+            assert movie["location"] == params["locations"]
             assert isinstance(movie["published"], bool)
+            assert movie["published"] == params["published"]
             assert isinstance(movie["genreId"], int)
+            assert movie["genreId"] == params["genreId"]
             assert isinstance(movie["genre"], dict) and "name" in movie["genre"]
             assert isinstance(movie["createdAt"], str)
             assert isinstance(movie["rating"], (int, float)) and not isinstance(movie["rating"], bool)
             assert 0 <= movie["rating"] <= 5
+
+        # Assert: проверка порядка сортировки по createdAt (ПОСЛЕ цикла, по всему списку!)
+        if len(response["movies"]) > 1:
+            dates = [movie["createdAt"] for movie in response["movies"]]
+            is_desc = params["createdAt"] == "desc"
+            assert dates == sorted(dates, reverse=is_desc), (
+                f"Нарушен порядок сортировки createdAt={params['createdAt']!r}: {dates}"
+            )
+
+    @pytest.mark.regression
+    @pytest.mark.parametrize(
+        "filter_keys", [
+            pytest.param(['minPrice', 'maxPrice'], id='filter_by_price'),
+            pytest.param(['locations'], id='filter_by_location'),
+
+            pytest.param(['page', 'pageSize'], id='pagination_only'),
+            pytest.param(['createdAt'], id='sort_by_createdAt'),
+            pytest.param(['published'], marks=pytest.mark.xfail(
+                             reason="Баг сервера: не возвращает 'published'=False фильмы",
+                             strict=False,
+                         ),
+                         id='filter_by_published'
+            ),
+            pytest.param(['genreId'], marks=pytest.mark.xfail(
+                             reason="Баг сервера: одиночный фильтр genreId возвращает пустой список для новых жанров",
+                             strict=True,
+                         ),
+                         id='filter_by_genre'
+            ),
+            pytest.param(
+                ['minPrice', 'maxPrice', 'locations', 'genreId', 'page', 'pageSize', 'createdAt'],
+                id='all_filters_combined'
+            )
+        ]
+    )
+    def test_parametrized_filters_get_movies_with_correct_fields(
+            self,
+            super_admin,
+            filter_keys,
+            movie_filter_params
+    ):
+        """
+        A-GET-POS-02 (Параметризированный)
+        Проверка фильтрации и пагинации GET /movies по отдельным группам параметров и их комбинации.
+        """
+        # Arrange: берём те ключи, которые указаны в текущем прогоне filter_keys + published=True из-за бага на бэке
+        all_filters = movie_filter_params.copy()
+        params = {}
+        for key in filter_keys:
+            assert key in all_filters, f"Ключ {key!r} не создан фикстурой movie_filter_params"
+            params[key] = all_filters[key]
+
+        # Фиксируем 1-ю страницу, чтобы при pageSize >= 11 вторая страница не оказалась пустой
+        if "page" in params:
+            params["page"] = 1
+
+        # Из-за известного бага на бэке подставляем published=True, если не тестируем сам published
+        params.setdefault("published", True)
+
+        # Act: чистый запрос только с выбранной группой фильтров
+        response = super_admin.api.movies_api.get_movies(params=params).json()
+
+        # Assert: базовая структура
+        assert isinstance(response["movies"], list), "movies должен быть массивом"
+        assert len(response["movies"]) > 0, f"По фильтрам {params} не найдено ни одного фильма"
+
+        if "page" in params:
+            assert response["page"] == params["page"]
+        if "pageSize" in params:
+            assert response["pageSize"] == params["pageSize"]
+            assert len(response["movies"]) <= params["pageSize"]
+
+        # Assert: проверяем каждый фильм на соответствие активным фильтрам
+        for movie in response["movies"]:
+            assert isinstance(movie["published"], bool)
+            if "published" in params:
+                assert movie["published"] == params["published"]
+            if "minPrice" in params:
+                assert movie["price"] >= params["minPrice"]
+            if "maxPrice" in params:
+                assert movie["price"] <= params["maxPrice"]
+            if "locations" in params:
+                assert movie["location"] == params["locations"]
+            if "genreId" in params:
+                assert movie["genreId"] == params["genreId"]
+
 
     @pytest.mark.smoke
     def test_movie_patch_one_field(self, super_admin, movie_payload, movie_factory, review_factory):
@@ -492,26 +588,26 @@ class TestsMoviesNegative:
         super_admin.api.movies_api.create_movie(movie_without_name, expected_status=400)
 
     @pytest.mark.smoke
-    def test_filters_movie_with_invalid_field(self, super_admin, filters_for_movies_n_movies_for_filters):
+    def test_filters_movie_with_invalid_field(self, super_admin, movie_filter_params):
         """
         A-GET-NEG-01
         Проверка невалидных типов значений параметров
         """
         # Arrange: подготавливаем фильм и валидные фильтры, в которых меняем одно поле на невалидное значение
-        params = filters_for_movies_n_movies_for_filters.copy()
+        params = movie_filter_params.copy()
         params["pageSize"] = "abc"
 
         # Act: GET /movies с не валидными фильтрами
         super_admin.api.movies_api.get_movies(params=params, expected_status=400)
 
     @pytest.mark.smoke
-    def test_filters_movie_with_invalid_enum_field(self, super_admin, filters_for_movies_n_movies_for_filters):
+    def test_filters_movie_with_invalid_enum_field(self, super_admin, movie_filter_params):
         """
         A-GET-NEG-02
         Проверка невалидных значений enum-полей
         """
         # Arrange: подготавливаем фильм и валидные фильтры, в которых меняем одно поле на невалидное значение
-        params = filters_for_movies_n_movies_for_filters.copy()
+        params = movie_filter_params.copy()
         params["locations"] = "ABC"
 
         # Act: GET /movies с не валидными фильтрами
@@ -671,18 +767,19 @@ class TestsMoviesNegative:
 class TestsGenrePositive:
     @pytest.mark.smoke
     @pytest.mark.regression
-    def test_get_genre_by_id(self, unauthenticated_api, create_genre):
+    def test_get_genre_by_id(self, unauthenticated_api, genre_factory):
         """
         V-POST-POS-0 
         Получение жанра по ID.
         Использует фикстуру created_genre для подготовки данных.
         """
-        # Arrange: берём id созданного жанра из фикстуры
-        genre_id = create_genre["id"]
+        # Arrange: создаём жанр через фабрику
+        genre = genre_factory()
+        genre_id = genre["id"]
 
         # Act: GET /genres/{id} (эндпоинт публичный)
         response = unauthenticated_api.genres_api.get_genre_id_by_id(genre_id).json()
 
         # Assert: вернулся именно тот жанр, который мы создали
         assert response["id"] == genre_id
-        assert response["name"] == create_genre["name"]
+        assert response["name"] == genre["name"]

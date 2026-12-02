@@ -21,13 +21,14 @@ class DataGenerator:
 
     def generate_movie_filter_params(self) -> dict:
         """Базовые параметры фильтрации (широкая выборка)."""
-        minprice = self.fake.random_int(min=1, max=100000)
-        maxprice = self.fake.random_int(min=minprice, max=100000)
+        # minprice и maxprice не могут быть равны
+        minprice = self.fake.random_int(min=1, max=99999)
+        maxprice = self.fake.random_int(min=minprice + 1, max=100000)
         return {
             "pageSize": self.fake.random_int(min=1, max=20),
-            "page": self.fake.random_element(elements=(1, 2)),
-            "minPrice": minprice,  # Согласно доке: minPrice default=1.
-            "maxPrice": maxprice,  # Согласно доке: maxPrice default=1000.
+            "page": 1, # Подставляется в фикстуре
+            "minPrice": minprice,  # Ограничено рамками от 1 до 99999
+            "maxPrice": maxprice,  # Ограничено рамками от 2 до 100000
             "locations": self.fake.random_element(elements=["SPB", "MSK"]), # можно SPB и MSK
             "published": self.fake.random_element(elements=[True, False]),
             "genreId": None, # Подставляется в фикстуре
@@ -53,16 +54,16 @@ class DataGenerator:
             "text": self.fake.unique.sentence(nb_words=6),
         }
 
-    def generate_movie_data_for_filters(self, filters) -> dict:
+    def generate_movie_data_for_filters(self, params) -> dict:
         """Рандомный валидный payload для POST /movies."""
         return {
             "name": self.fake.unique.sentence(nb_words=4).rstrip('.'),
             "imageUrl": "https://image.spletnik.ru/resize/fit=cover,gravity=0.5x0.5,format=auto,width=508,height=758,dpr=2/https://image.spletnik.ru/image/2025/12/03/JwyM/original.webp",
-            "price": self.fake.random_int(min=filters["minPrice"], max=filters["maxPrice"]), # Согласно доке: minPrice default=1, maxPrice default=1000.
+            "price": self.fake.random_int(min=params["minPrice"], max=params["maxPrice"]), # Согласно доке: minPrice default=1, maxPrice default=1000.
             "description": self.fake.unique.sentence(nb_words=9),
-            "location": filters["locations"],
-            "published": filters["published"],
-            "genreId": None # Подставляется в фикстуре
+            "location": params["locations"],
+            "published": params["published"],
+            "genreId": params["genreId"]
         }
 
 

@@ -754,6 +754,66 @@ class TestsMoviesNegative:
         )
 
     @pytest.mark.smoke
+    @pytest.mark.regression
+    @pytest.mark.parametrize(
+        "role_key, expected_status",
+        [
+            pytest.param("super_admin", 200, id="super_admin_can_delete"),
+            pytest.param("admin", 403, id="admin_cannot_delete"),
+            pytest.param("user", 403, id="user_cannot_delete"),
+            pytest.param("unauthenticated", 401, id="unauthenticated_cannot_delete")
+        ]
+    )
+    def test_delete_movie_role_based(
+            self,
+            role_key,
+            expected_status,
+            movie_payload,
+            movie_factory,
+            super_admin,
+            admin_user,
+            common_user,
+            unauthenticated_api
+    ):
+        """
+        D-DELETE-RB-01
+        Параметризованная проверка ролевой модели удаления фильмов:
+        DELETE /movies/{id} — только SUPER_ADMIN может удалять.
+
+        Ожидаемые статусы:
+          - super_admin    → 200 (OK, фильм удалён)
+          - admin_user     → 403 (Forbidden)
+          - common_user    → 403 (Forbidden)
+          - unauthenticated → 401 (Unauthorized)
+        """
+        # Arrange: создаём фильм под SUPER_ADMIN, чтобы id точно существовал
+        movie = movie_factory(movie_payload)
+        movie_id = movie["id"]
+
+        # Выбираем нужную роль для запроса
+        seting_role = {
+            "super_admin": super_admin,
+            "admin": admin_user,
+            "user": common_user,
+            "unauthenticated": unauthenticated_api,
+        }
+        role_api = seting_role[role_key]
+
+        # Act: DELETE /movies/{id} от лица выбранного актора
+        if role_key == "unauthenticated":
+            role_api.movies_api.delete_movie(movie_id, expected_status=expected_status)
+        else:
+            role_api.api.movies_api.delete_movie(movie_id, expected_status=expected_status)
+
+        # Assert: для role_api == super_admin проверяем, что фильм реально удалён
+        if role_key == "super_admin":
+            # Фильм должен быть удалён — GET возвращает 404
+            super_admin.api.movies_api.get_movie_by_id(movie_id, expected_status=404)
+        else:
+            # При 401/403 фильм должен остаться на месте
+            super_admin.api.movies_api.get_movie_by_id(movie_id, expected_status=200)
+
+    @pytest.mark.smoke
     def test_create_movie_forbidden_for_common_user(self, common_user, movie_payload):
         """
         Проверка, что обычный юзер (USER) не может создать фильм.

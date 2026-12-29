@@ -14,12 +14,13 @@ from clients.api_manager import ApiManager
 from utils.data_generator import DataGenerator
 from entities.user import User
 from entities.roles import Roles
+from models.base_models import TestUser
 
 from utils.logger import setup_logger
 
 # Глобальная настройка логгера при загрузке conftest.py
-setup_logger("custom_requester.custom_requester")  # настраиваем логгер для всех API-клиентов
-logger = setup_logger("conftest")                   # логгер для conftest (review_factory)
+setup_logger("custom_requester.custom_requester") # настраиваем логгер для всех API-клиентов
+logger = setup_logger("conftest") # логгер для conftest (review_factory)
 
 # Экземпляр генератора данных (общий для всех тестов)
 data_generator = DataGenerator()
@@ -43,6 +44,10 @@ def user_session():
 
 @pytest.fixture(scope="session")
 def super_admin(user_session):
+    """
+    Возвращает авторизованного User с ролью SUPER_ADMIN.
+    scope="session" — одна сессия на весь прогон.
+    """
     new_session = user_session()
 
     super_admin_obj = User(
@@ -81,6 +86,10 @@ def random_user_data() -> dict:
 
 @pytest.fixture(scope="function")
 def random_user_data_with_service_fields(random_user_data):
+    """
+    Возвращает данные пользователя с добавленными служебными полями
+    (verified=True, banned=False).
+    """
     updated_data = random_user_data.copy()
     updated_data.update({
         "verified": True,
@@ -212,6 +221,11 @@ def movie_factory(super_admin: User, genre_factory):
 
 @pytest.fixture(scope="function")
 def review_factory(super_admin: User):
+    """
+    Фабрика отзывов.
+    Принимает movie_id и опциональный payload, создаёт отзыв к фильму
+    и гарантированно удаляет все созданные отзывы после функции.
+    """
     created_reviews = []
 
     def _create(movie_id: int, payload: dict | None = None) -> dict:

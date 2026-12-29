@@ -66,6 +66,7 @@ class TestsUserPositive:
         assert response_by_id['banned'] == random_user_data_with_service_fields['banned']
 
     @pytest.mark.smoke
+    @pytest.mark.slow
     def test_get_user_by_id_admin_role(self, admin_user, common_user):
         """
         Проверка, что ADMIN может получать информацию о пользователях.
@@ -80,6 +81,7 @@ class TestsUserPositive:
 class TestsUserNegative:
     @pytest.mark.smoke
     @pytest.mark.regression
+    @pytest.mark.slow
     def test_get_user_by_id_with_incorrect_role(self, common_user):
         """
         Получение юзера по id с неверной ролью обычного пользователя

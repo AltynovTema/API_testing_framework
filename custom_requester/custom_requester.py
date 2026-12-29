@@ -14,9 +14,9 @@
     Это исключает перемешивание строк при параллельных запусках.
 
 Пример использования:
-    >>> from utils.logger import get_logger
-    >>> requester = CustomRequester(session, base_url)
-    >>> response = requester.send_request("POST", "/register", data=payload)
+    from utils.logger import get_logger
+    requester = CustomRequester(session, base_url)
+    response = requester.send_request("POST", "/register", data=payload)
 """
 
 import json
@@ -56,7 +56,7 @@ class CustomRequester:
         self.session.headers.update(self.BASE_HEADERS)
         self.logger: logging.Logger = get_logger(__name__)
 
-    def send_request(
+    def send_щrequest(
         self,
         method: str,
         endpoint: str,

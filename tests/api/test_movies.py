@@ -755,6 +755,7 @@ class TestsMoviesNegative:
 
     @pytest.mark.smoke
     @pytest.mark.regression
+    @pytest.mark.slow
     @pytest.mark.parametrize(
         "role_key, expected_status",
         [
